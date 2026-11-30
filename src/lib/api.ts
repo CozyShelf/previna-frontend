@@ -14,9 +14,46 @@ export interface Pagina<T> {
   totalPaginas: number
 }
 
+// Códigos que o backend manda no corpo de erro ({ message, codigo }) para distinguir conflitos do mesmo status
+export const CODIGOS_DE_ERRO = [
+  'PROMOCAO_JA_RESGATADA',
+  'PROMOCAO_INDISPONIVEL',
+  'PROMOCAO_SOBREPOSTA',
+  'CUPOM_INDISPONIVEL',
+  'PONTOS_INSUFICIENTES',
+  'AGENDAMENTO_PENDENTE_REPETIDO',
+  'RESGATE_NAO_ENCONTRADO',
+  'RESGATE_JA_UTILIZADO',
+  'RESGATE_EXPIRADO',
+] as const
+
+export type CodigoDeErro = (typeof CODIGOS_DE_ERRO)[number]
+
+// Dados extras que alguns erros trazem junto do código, ex.: quando o resgate já foi usado (RESGATE_JA_UTILIZADO)
+export interface DetalhesDoErro {
+  dataUso?: string
+}
+
 export class ApiError extends Error {
-  constructor(public status: number) {
+  constructor(
+    public status: number,
+    public codigo?: CodigoDeErro,
+    public detalhes: DetalhesDoErro = {},
+  ) {
     super(`Erro ${status} na requisição`)
+  }
+}
+
+// Tolerante: corpo vazio, que não é JSON, sem o campo ou com um código desconhecido dá código undefined;
+// um detalhe que não é texto fica de fora
+async function lerErro(resposta: Response): Promise<[CodigoDeErro | undefined, DetalhesDoErro]> {
+  try {
+    const corpo = JSON.parse(await resposta.text()) as Record<string, unknown> | null
+    const codigo = CODIGOS_DE_ERRO.find((c) => c === corpo?.codigo)
+    const dataUso = corpo?.dataUso
+    return [codigo, typeof dataUso === 'string' ? { dataUso } : {}]
+  } catch {
+    return [undefined, {}]
   }
 }
 
@@ -37,7 +74,7 @@ async function requisicao<T>(caminho: string, init: RequestInit = {}): Promise<T
     window.location.assign('/login')
   }
   if (!resposta.ok) {
-    throw new ApiError(resposta.status)
+    throw new ApiError(resposta.status, ...(await lerErro(resposta)))
   }
   return resposta.json()
 }

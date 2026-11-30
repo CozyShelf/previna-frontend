@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { cliqueDuplo, escritas } from '@/test/cliqueDuplo'
 import { FormPromocao, type Promocao } from './FormPromocao'
 
 function Lista() {
@@ -69,11 +70,12 @@ describe('FormPromocao', () => {
       dataInicio: dataLocal(-2),
       dataFim: dataLocal(7),
       categoria: 'ROUPAS',
+      ativo: false,
     })
 
     expect(screen.getByLabelText('Categoria')).toHaveValue('ROUPAS')
     expect(screen.getByLabelText('Desconto (%)')).toHaveValue('12,5')
-    // Apagada, a descrição não vai e o backend a grava nula
+    // Apagada, a descrição não vai e o backend a grava nula; a situação (ativo) também não vai
     await userEvent.clear(screen.getByLabelText('Descrição'))
     await userEvent.click(screen.getByRole('button', { name: /salvar alterações/i }))
 
@@ -165,5 +167,87 @@ describe('FormPromocao', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent(mensagem)
     expect(screen.getByRole('button', { name: /cadastrar promoção/i })).toBeEnabled()
+  })
+
+  it('com 409 de sobreposição no cadastro, avisa da promoção sobreposta e mantém o formulário', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(
+        JSON.stringify({ message: 'Promoção sobreposta', codigo: 'PROMOCAO_SOBREPOSTA' }),
+        { status: 409 },
+      ),
+    )
+    renderizar()
+
+    await preencher(dataLocal(0), dataLocal(3))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Já existe uma promoção ativa dessa categoria nesse período. Mude o período, a categoria ou desative a outra promoção.',
+    )
+    expect(screen.getByLabelText('Título')).toHaveValue('Semana do bebê')
+    expect(screen.getByLabelText('Categoria')).toHaveValue('ROUPAS')
+    expect(screen.getByLabelText('Fim')).toHaveValue(dataLocal(3))
+    expect(screen.getByRole('button', { name: /cadastrar promoção/i })).toBeEnabled()
+  })
+
+  it('com 409 de sobreposição na edição, avisa da promoção sobreposta e mantém o formulário', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(
+        JSON.stringify({ message: 'Promoção sobreposta', codigo: 'PROMOCAO_SOBREPOSTA' }),
+        { status: 409 },
+      ),
+    )
+    renderizar({
+      id: 3,
+      titulo: 'Semana do bebê',
+      desconto: 12.5,
+      dataInicio: dataLocal(0),
+      dataFim: dataLocal(7),
+      categoria: 'ROUPAS',
+      ativo: true,
+    })
+
+    await userEvent.selectOptions(screen.getByLabelText('Categoria'), 'Fraldas')
+    await userEvent.click(screen.getByRole('button', { name: /salvar alterações/i }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Já existe uma promoção ativa dessa categoria nesse período.',
+    )
+    expect(screen.getByLabelText('Categoria')).toHaveValue('FRALDAS')
+    expect(screen.getByRole('button', { name: /salvar alterações/i })).toBeEnabled()
+  })
+
+  it('com 409 sem o código de sobreposição, mostra o conflito genérico', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ message: 'Dados já cadastrados' }), { status: 409 }),
+    )
+    renderizar()
+
+    await preencher(dataLocal(0), dataLocal(3))
+
+    const alerta = await screen.findByRole('alert')
+    expect(alerta).toHaveTextContent(
+      'Não foi possível salvar: os dados conflitam com outro cadastro. Confira e tente novamente.',
+    )
+    expect(alerta).not.toHaveTextContent('promoção ativa')
+    expect(screen.getByRole('button', { name: /cadastrar promoção/i })).toBeEnabled()
+  })
+
+  it('cadastra uma vez só no clique duplo', async () => {
+    const fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => new Response('{}', { status: 201 }))
+    renderizar()
+
+    await userEvent.type(screen.getByLabelText('Título'), 'Semana do bebê')
+    await userEvent.type(screen.getByLabelText('Desconto (%)'), '12,5')
+    await userEvent.selectOptions(screen.getByLabelText('Categoria'), 'Fraldas')
+    await userEvent.type(screen.getByLabelText('Início'), dataLocal(0))
+    await userEvent.type(screen.getByLabelText('Fim'), dataLocal(7))
+    cliqueDuplo(screen.getByRole('button', { name: /cadastrar promoção/i }))
+
+    expect(
+      await screen.findByText('Promoção Semana do bebê cadastrada com sucesso.'),
+    ).toBeInTheDocument()
+    expect(escritas(fetch)).toHaveLength(1)
   })
 })

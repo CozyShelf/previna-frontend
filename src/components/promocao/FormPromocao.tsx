@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 
+import { useEnvioUnico } from '@/hooks/useEnvioUnico'
 import { useValidacao, type Validacoes } from '@/hooks/useValidacao'
 import { ApiError, post, put } from '@/lib/api'
 import { hoje } from '@/lib/datas'
@@ -25,6 +26,8 @@ export interface Promocao {
   dataFim: string
   // Vale para todos os produtos da empresa nesta categoria
   categoria: Categoria
+  // Inativa não aparece para as gestantes, mesmo dentro do período
+  ativo: boolean
 }
 
 type Campo = 'titulo' | 'desconto' | 'dataInicio' | 'dataFim' | 'categoria'
@@ -51,34 +54,34 @@ export interface FormPromocaoProps {
 export function FormPromocao({ promocao }: FormPromocaoProps) {
   const navigate = useNavigate()
   const [erro, setErro] = useState<string>()
-  const [enviando, setEnviando] = useState(false)
+  const { enviando, enviar } = useEnvioUnico()
   const { campo, validarTodos } = useValidacao(VALIDACOES)
 
   async function salvar(dados: FormData) {
     if (!validarTodos(dados)) return
 
-    setErro(undefined)
-    setEnviando(true)
-    try {
-      const corpo = {
-        titulo: dados.get('titulo'),
-        descricao: dados.get('descricao') || undefined,
-        desconto: Number(decimalDaApi(dados.get('desconto'))),
-        dataInicio: dados.get('dataInicio'),
-        dataFim: dados.get('dataFim'),
-        categoria: dados.get('categoria'),
+    await enviar(async () => {
+      setErro(undefined)
+      try {
+        const corpo = {
+          titulo: dados.get('titulo'),
+          descricao: dados.get('descricao') || undefined,
+          desconto: Number(decimalDaApi(dados.get('desconto'))),
+          dataInicio: dados.get('dataInicio'),
+          dataFim: dados.get('dataFim'),
+          categoria: dados.get('categoria'),
+        }
+        if (promocao) await put(`/empresas/promocoes/${promocao.id}`, corpo)
+        else await post('/empresas/promocoes', corpo)
+        navigate('/promocoes', {
+          state: {
+            mensagem: `Promoção ${corpo.titulo} ${promocao ? 'atualizada' : 'cadastrada'} com sucesso.`,
+          },
+        })
+      } catch (e) {
+        setErro(mensagemDeErro(e))
       }
-      if (promocao) await put(`/empresas/promocoes/${promocao.id}`, corpo)
-      else await post('/empresas/promocoes', corpo)
-      navigate('/promocoes', {
-        state: {
-          mensagem: `Promoção ${corpo.titulo} ${promocao ? 'atualizada' : 'cadastrada'} com sucesso.`,
-        },
-      })
-    } catch (e) {
-      setErro(mensagemDeErro(e))
-      setEnviando(false)
-    }
+    })
   }
 
   return (
@@ -168,5 +171,11 @@ export function FormPromocao({ promocao }: FormPromocaoProps) {
 function mensagemDeErro(erro: unknown) {
   if (erro instanceof ApiError && erro.status === 400)
     return 'O servidor não aceitou os dados. Confira o período e a categoria e tente novamente.'
+  // Regra do backend: uma promoção ativa por categoria em cada período, contando os dois dias
+  if (erro instanceof ApiError && erro.codigo === 'PROMOCAO_SOBREPOSTA')
+    return 'Já existe uma promoção ativa dessa categoria nesse período. Mude o período, a categoria ou desative a outra promoção.'
+  // Outro conflito (como dados já cadastrados): sem o código, não dá para dizer qual
+  if (erro instanceof ApiError && erro.status === 409)
+    return 'Não foi possível salvar: os dados conflitam com outro cadastro. Confira e tente novamente.'
   return 'Não foi possível salvar. Verifique sua conexão e tente novamente.'
 }

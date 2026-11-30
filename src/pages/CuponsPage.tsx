@@ -3,8 +3,10 @@ import { Link, useLocation } from 'react-router-dom'
 
 import { Icone } from '@/components/common/Icone'
 import type { Cupom } from '@/components/cupom/FormCupom'
+import { LinhaClicavel } from '@/components/sistema/LinhaClicavel'
 import { Listagem } from '@/components/sistema/Listagem'
 import { PageHeader } from '@/components/sistema/PageHeader'
+import { useEnvioUnico } from '@/hooks/useEnvioUnico'
 import { put } from '@/lib/api'
 import { formatarData } from '@/lib/datas'
 import BUTTON_CLASSES from '@/types/ButtonClasses'
@@ -73,24 +75,23 @@ function TabelaCupons({ cupons }: { cupons: Cupom[] }) {
 // A situação muda só na linha, sem recarregar a lista
 function LinhaCupom({ cupom }: { cupom: Cupom }) {
   const [ativo, setAtivo] = useState(cupom.ativo)
-  const [enviando, setEnviando] = useState(false)
+  const { enviando, enviar } = useEnvioUnico()
   const [erro, setErro] = useState(false)
   const acao = ativo ? 'Desativar' : 'Ativar'
 
   async function alternar() {
-    setEnviando(true)
-    setErro(false)
-    try {
-      setAtivo((await put<Cupom>(`/empresas/cupons/${cupom.id}/ativo`, { ativo: !ativo })).ativo)
-    } catch {
-      setErro(true)
-    } finally {
-      setEnviando(false)
-    }
+    await enviar(async () => {
+      setErro(false)
+      try {
+        setAtivo((await put<Cupom>(`/empresas/cupons/${cupom.id}/ativo`, { ativo: !ativo })).ativo)
+      } catch {
+        setErro(true)
+      }
+    })
   }
 
   return (
-    <tr>
+    <LinhaClicavel para={`/cupons/${cupom.id}`}>
       <td className="py-3 pr-4 pl-6 font-medium text-zinc-900">{cupom.descricao}</td>
       <td className="px-4 py-3 text-zinc-700 tabular-nums">{formatarData(cupom.dataValidade)}</td>
       <td className="px-4 py-3 text-zinc-700 tabular-nums">
@@ -130,6 +131,6 @@ function LinhaCupom({ cupom }: { cupom: Cupom }) {
           </p>
         )}
       </td>
-    </tr>
+    </LinhaClicavel>
   )
 }

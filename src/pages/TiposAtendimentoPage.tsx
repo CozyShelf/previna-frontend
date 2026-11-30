@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router-dom'
 
 import { Alerta } from '@/components/common/Alerta'
 import { Icone } from '@/components/common/Icone'
+import { LinhaClicavel } from '@/components/sistema/LinhaClicavel'
 import type { FiltroListagem } from '@/components/sistema/Listagem'
 import { Listagem } from '@/components/sistema/Listagem'
 import { PageHeader } from '@/components/sistema/PageHeader'
@@ -11,6 +12,7 @@ import {
   OPCOES_CATEGORIA,
   type TipoAtendimento,
 } from '@/components/tipo-atendimento/categorias'
+import { useEnvioUnico } from '@/hooks/useEnvioUnico'
 import { del } from '@/lib/api'
 import BUTTON_CLASSES, { ACAO_LISTAGEM } from '@/types/ButtonClasses'
 
@@ -29,27 +31,30 @@ export function TiposAtendimentoPage() {
   )
   const [erro, setErro] = useState<string>()
   const [excluindo, setExcluindo] = useState<number>()
+  const { enviar } = useEnvioUnico()
 
   async function excluir(tipo: TipoAtendimento, recarregar: () => void) {
-    if (
-      !window.confirm(
-        `Excluir o tipo ${tipo.nome}? Ele some da lista de escolha; os exames e consultas já marcados nele continuam no histórico da gestante.`,
+    await enviar(async () => {
+      if (
+        !window.confirm(
+          `Excluir o tipo ${tipo.nome}? Ele some da lista de escolha; os exames e consultas já marcados nele continuam no histórico da gestante.`,
+        )
       )
-    )
-      return
+        return
 
-    setMensagem(undefined)
-    setErro(undefined)
-    setExcluindo(tipo.id)
-    try {
-      await del(`/tipos-atendimento/${tipo.id}`)
-      setMensagem(`Tipo ${tipo.nome} excluído com sucesso.`)
-      recarregar()
-    } catch {
-      setErro(`Não foi possível excluir o tipo ${tipo.nome}. Tente novamente.`)
-    } finally {
-      setExcluindo(undefined)
-    }
+      setMensagem(undefined)
+      setErro(undefined)
+      setExcluindo(tipo.id)
+      try {
+        await del(`/tipos-atendimento/${tipo.id}`)
+        setMensagem(`Tipo ${tipo.nome} excluído com sucesso.`)
+        recarregar()
+      } catch {
+        setErro(`Não foi possível excluir o tipo ${tipo.nome}. Tente novamente.`)
+      } finally {
+        setExcluindo(undefined)
+      }
+    })
   }
 
   return (
@@ -119,7 +124,7 @@ function TabelaTipos({ tipos, excluindo, onExcluir }: TabelaTiposProps) {
         </thead>
         <tbody className="divide-y divide-zinc-100">
           {tipos.map((tipo) => (
-            <tr key={tipo.id}>
+            <LinhaClicavel key={tipo.id} para={`/tipos-atendimento/${tipo.id}`}>
               <td className="py-3 pr-4 pl-6 font-medium text-zinc-900">{tipo.nome}</td>
               <td className="px-4 py-3 text-zinc-700">{CATEGORIAS[tipo.categoria]}</td>
               <td className="px-4 py-3 text-zinc-700 tabular-nums">{tipo.pontosBase}</td>
@@ -143,7 +148,7 @@ function TabelaTipos({ tipos, excluindo, onExcluir }: TabelaTiposProps) {
                   </button>
                 </div>
               </td>
-            </tr>
+            </LinhaClicavel>
           ))}
         </tbody>
       </table>
